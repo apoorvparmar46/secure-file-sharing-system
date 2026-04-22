@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Signup - Secure File Sharing{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-5">
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h1 class="h4 mb-3">Create account</h1>
+                <form method="post" action="{{ url_for('signup') }}">
+                    <div class="mb-3">
+                        <label class="form-label" for="username">Username</label>
+                        <input class="form-control" id="username" name="username" autocomplete="username" minlength="3" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="password">Password</label>
+                        <input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+                    </div>
+                    <button class="btn btn-success w-100" type="submit">Sign up</button>
+                </form>
+                <p class="mt-3 mb-0 text-center">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
