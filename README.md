@@ -1,20 +1,27 @@
 # Secure File Sharing System
 
-A production-style Flask web application for encrypted file upload, authenticated download, and one-time expiring share links. Files are never stored in plaintext: each upload is encrypted with a fresh AES-256 key, and that key is protected with the owner's RSA public key.
+A production-style Flask web application for encrypted file upload, authenticated download, file lifecycle management, and secure expiring share links. Files are never stored in plaintext: each upload is encrypted with a fresh AES-256-GCM key, and that key is protected with the owner's RSA public key.
 
 ## Features
 
 - User signup and login with bcrypt password hashing
 - JWT authentication stored in an HTTP-only cookie
+- CSRF protection for all state-changing forms
+- Rate limiting with Flask-Limiter
 - Per-user RSA key pair generation
 - Hybrid file encryption with AES-256-GCM and RSA-OAEP
-- SHA-256 integrity verification before every download
-- Owner-only file downloads
-- One-time expiring secure share links
-- Directory traversal protection and safe server-side filenames
-- File type and upload size validation
-- SQLite persistence
-- Access logging for login, upload, share, denied access, and downloads
+- AES-GCM authentication plus SHA-256 integrity verification before download response
+- Owner-only file download, sharing, deletion, and link revocation
+- UUID share tokens at `/access/<token>`
+- Share expiry options: 10 minutes, 1 hour, or 1 day
+- One-time links that auto-delete after access
+- Multi-use links capped at 5 downloads
+- Automatic cleanup of expired and revoked shared links
+- Strict upload size, extension, MIME type, and filename validation
+- Directory traversal protection and randomized encrypted storage names
+- SQLite persistence with automatic schema migration
+- Activity logging for upload, download, share creation, link access, revocation, and deletion
+- Dashboard sections for files, active shared links, and recent logs
 - Bootstrap frontend
 - VS Code task for one-click local execution
 
@@ -26,32 +33,36 @@ A production-style Flask web application for encrypted file upload, authenticate
 - bcrypt
 - PyJWT
 - cryptography
+- Flask-WTF
+- Flask-Limiter
+- python-dotenv
 - Bootstrap 5
 
 ## Project Structure
 
 ```text
 .
-├── app.py
-├── auth.py
-├── crypto_utils.py
-├── models.py
-├── requirements.txt
-├── README.md
-├── .env.example
-├── .gitignore
-├── .vscode/
-│   └── tasks.json
-├── templates/
-│   ├── base.html
-│   ├── dashboard.html
-│   ├── link_error.html
-│   ├── login.html
-│   └── signup.html
-└── uploads/
+|-- app.py
+|-- auth.py
+|-- crypto_utils.py
+|-- models.py
+|-- requirements.txt
+|-- README.md
+|-- .env.example
+|-- .gitignore
+|-- .vscode/
+|   `-- tasks.json
+|-- templates/
+|   |-- base.html
+|   |-- dashboard.html
+|   |-- link_error.html
+|   |-- login.html
+|   `-- signup.html
+`-- uploads/
+    `-- .gitkeep
 ```
 
-The `uploads/` directory is created at runtime and is ignored by git.
+The `uploads/` directory is tracked with `.gitkeep`, but encrypted uploaded files are ignored by git.
 
 ## Local Setup
 
@@ -82,13 +93,11 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 3. Install dependencies with `pip install -r requirements.txt`.
 4. Press `Ctrl+Shift+B` and choose `Run Flask App`, or open **Terminal > Run Task > Run Flask App**.
 
-The VS Code task runs:
+The VS Code task runs the local interpreter:
 
 ```powershell
-python app.py
+venv\Scripts\python.exe app.py
 ```
-
-through the local `venv\Scripts\python.exe` interpreter.
 
 ## Configuration
 
@@ -105,16 +114,88 @@ Update these values before using the app outside local development:
 - `DATABASE_PATH`
 - `UPLOAD_FOLDER`
 - `MAX_CONTENT_LENGTH`
-- `SHARE_LINK_EXPIRY_MINUTES`
+- `COOKIE_SECURE`
+- `WTF_CSRF_TIME_LIMIT`
+- `RATELIMIT_DEFAULT`
+- `RATELIMIT_STORAGE_URI`
 
-For production, set secure cookie behavior behind HTTPS, store private keys with a stronger key-management strategy, serve through a WSGI server, and keep the database and encrypted upload directory on protected storage.
+For production, set `COOKIE_SECURE=true`, use HTTPS, configure a durable rate-limit storage backend such as Redis, serve through a WSGI server, and store private keys with a stronger key-management strategy.
 
-## Database Tables
+## Database Schema
 
-- `users(id, username, password_hash, rsa_public_key, rsa_private_key, created_at)`
-- `files(id, filename, storage_name, owner_id, encrypted_key, hash, content_type, size, upload_time)`
-- `shared_links(id, file_id, token, expiry_time, used, created_at)`
-- `access_logs(id, user_id, file_id, action, ip_address, user_agent, created_at)`
+```sql
+users(
+    id,
+    username,
+    password_hash,
+    rsa_public_key,
+    rsa_private_key,
+    created_at
+)
+
+files(
+    id,
+    filename,
+    storage_name,
+    owner_id,
+    encrypted_key,
+    hash,
+    content_type,
+    size,
+    upload_time
+)
+
+shared_links(
+    id,
+    file_id,
+    token,
+    expiry_time,
+    used,
+    max_downloads,
+    download_count,
+    revoked,
+    created_at
+)
+
+logs(
+    id,
+    user_id,
+    file_id,
+    action,
+    timestamp,
+    ip_address
+)
+```
+
+## Migration Instructions
+
+The app runs lightweight SQLite migrations automatically during startup:
+
+- Adds `max_downloads`, `download_count`, and `revoked` to existing `shared_links`.
+- Creates the new `logs` table.
+- Copies old `access_logs` rows into `logs` if `logs` is empty.
+
+To migrate an existing local database:
+
+```powershell
+venv\Scripts\activate
+python -c "from app import create_app; create_app(); print('Database migrated')"
+```
+
+For a fresh development database, stop the server, delete `secure_file_sharing.db`, and start the app again.
+
+## Main Routes
+
+- `GET|POST /signup`
+- `GET|POST /login`
+- `POST /logout`
+- `GET /dashboard`
+- `POST /upload`
+- `GET /download/<file_id>`
+- `POST /share/<file_id>`
+- `POST /files/<file_id>/delete`
+- `POST /links/<link_id>/revoke`
+- `GET /access/<token>`
 
 ## GitHub Setup
 
